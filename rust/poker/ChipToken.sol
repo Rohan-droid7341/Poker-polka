@@ -12,7 +12,6 @@ contract ChipToken is ERC20, Ownable {
         _mint(msg.sender, 1_000_000 * 10 ** decimals());
     }
 
-    // A hackathon-friendly faucet function. 
     // Anyone can call this to get 1,000 free chips to play the game.
     // (Remove or restrict this for mainnet!)
     function mintFaucet() external {

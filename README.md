@@ -1,5 +1,3 @@
-# 🃏 Hybrid Poker dApp – Technical Roadmap
-
 ## 🏗️ System Architecture Summary
 
 ### 🔹 EVM (Solidity) — "Casino"
