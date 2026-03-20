@@ -65,7 +65,7 @@ export default function MainMenu() {
       {/* Title Section */}
       <div className="flex flex-col items-center mb-10 select-none z-10 mt-12">
         <div className="text-4xl md:text-6xl font-black tracking-wide text-white drop-shadow-[0_4px_4px_rgba(0,0,0,0.8)] mb-1 flex items-center gap-3">
-          <span>24/<span className="text-blue-500">7</span> FREE</span>
+          <span>POLKA<span className="text-blue-500">HUB</span></span>
         </div>
         <div className="text-7xl md:text-[9rem] font-black tracking-tighter text-red-600 drop-shadow-[0_8px_8px_rgba(0,0,0,0.8)]" style={{ WebkitTextStroke: '3px black' }}>
           POKER

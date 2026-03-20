@@ -19,7 +19,7 @@ export function usePokerEngine(sessionWallet) {
   });
 
   const getCasino = () => new ethers.Contract(CASINO_ADDRESS, CASINO_ABI, sessionWallet);
-  const txConfig = { gasLimit: 500000, type: 0 }; 
+  const txConfig = { gasLimit: 800000, type: 0 }; 
 
   const startHand = async (anteAmount) => {
     if (!sessionWallet) return;
@@ -35,14 +35,20 @@ export function usePokerEngine(sessionWallet) {
       const tx = await casino.startHand(ethers.parseUnits(anteAmount.toString(), 18), { ...txConfig, gasPrice });
       const receipt = await tx.wait();
       
-      const event = casino.interface.parseLog(receipt.logs[0]);
-      
-      setGameState(prev => ({
-        ...prev,
-        isActive: true,
-        holeCards: event.args.userCards,
-        potSize: (anteAmount * 3).toString() 
-      }));
+      // Loop safely to find the HandStarted event
+      for (const log of receipt.logs) {
+        try {
+          const parsed = casino.interface.parseLog(log);
+          if (parsed && parsed.name === "HandStarted") {
+            setGameState(prev => ({
+              ...prev,
+              isActive: true,
+              holeCards: parsed.args.userCards,
+              potSize: (anteAmount * 3).toString() 
+            }));
+          }
+        } catch(e) {}
+      }
 
     } catch (error) {
       console.error("Failed to start hand:", error);
@@ -51,8 +57,10 @@ export function usePokerEngine(sessionWallet) {
   };
 
   const playTurn = async (action, betAmount) => {
-    if (!sessionWallet) return;
+    if (!sessionWallet) return null;
     setIsProcessing(true);
+    
+    let cpuActions = { cpu1: null, cpu2: null }; // We will return this to the UI!
 
     try {
       const casino = getCasino();
@@ -68,15 +76,34 @@ export function usePokerEngine(sessionWallet) {
       for (const log of receipt.logs) {
         try {
           const parsed = casino.interface.parseLog(log);
+          if (!parsed) continue;
           
-          if (parsed.name === "ShowdownResolved") {
+          // 1. CATCH CPU ACTIONS
+          if (parsed.name === "CpuAction") {
+            const cpuId = parsed.args.cpuId.toString();
+            const cpuActionType = parsed.args.action.toString(); // 0 = Fold, 1 = Call
+            const amt = ethers.formatUnits(parsed.args.betAmount, 18);
+
+            if (cpuId === "1") {
+              cpuActions.cpu1 = cpuActionType === "0" ? "FOLDED" : `MATCHED $${amt}`;
+            } else if (cpuId === "2") {
+              cpuActions.cpu2 = cpuActionType === "0" ? "FOLDED" : `MATCHED $${amt}`;
+            }
+          } 
+          
+          // 2. CATCH EARLY WIN / FOLD OUTCOME
+          else if (parsed.name === "ShowdownResolved") {
             setGameState(prev => ({
               ...prev,
               isActive: false,
-              winnerId: "3", // House wins on fold
-              payout: "0"
+              // dynamically set winnerId (3 if you fold, 0 if both CPUs fold early!)
+              winnerId: parsed.args.winnerId.toString(), 
+              payout: ethers.formatUnits(parsed.args.payout, 18)
             }));
-          } else if (parsed.name === "TurnPlayed") {
+          } 
+          
+          // 3. CATCH STANDARD TURN PROGRESSION
+          else if (parsed.name === "TurnPlayed") {
             setGameState(prev => ({
               ...prev,
               potSize: ethers.formatUnits(parsed.args.potSize, 18),
@@ -90,6 +117,9 @@ export function usePokerEngine(sessionWallet) {
       console.error("Failed to play turn:", error);
     }
     setIsProcessing(false);
+    
+    // Return the exact actions the CPUs took so the UI can display them!
+    return cpuActions; 
   };
 
   const resolveHand = async () => {
@@ -107,16 +137,26 @@ export function usePokerEngine(sessionWallet) {
       const tx = await casino.resolveHand({ ...txConfig, gasPrice: feeData.gasPrice || ethers.parseUnits("20", "gwei") });
       const receipt = await tx.wait();
       
-      const event = casino.interface.parseLog(receipt.logs[0]);
+      let showdownEvent;
+      for (const log of receipt.logs) {
+        try {
+          const parsed = casino.interface.parseLog(log);
+          if (parsed && parsed.name === "ShowdownResolved") {
+            showdownEvent = parsed.args;
+          }
+        } catch(e) {}
+      }
       
-      setGameState(prev => ({
-        ...prev,
-        isActive: false,
-        cpu1Cards: cpu1Hole || "0x", // Save to state for UI reveal!
-        cpu2Cards: cpu2Hole || "0x", // Save to state for UI reveal!
-        winnerId: event.args.winnerId.toString(),
-        payout: ethers.formatUnits(event.args.payout, 18)
-      }));
+      if (showdownEvent) {
+        setGameState(prev => ({
+          ...prev,
+          isActive: false,
+          cpu1Cards: cpu1Hole || "0x", 
+          cpu2Cards: cpu2Hole || "0x", 
+          winnerId: showdownEvent.winnerId.toString(),
+          payout: ethers.formatUnits(showdownEvent.payout, 18)
+        }));
+      }
 
     } catch (error) {
       console.error("Failed to resolve hand:", error);

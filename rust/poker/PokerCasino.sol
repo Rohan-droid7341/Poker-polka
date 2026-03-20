@@ -36,6 +36,8 @@ contract PokerCasino {
     event HandStarted(address indexed player, bytes userCards);
     event TurnPlayed(address indexed player, uint256 potSize, bytes communityCards);
     event ShowdownResolved(address indexed player, uint8 winnerId, uint256 payout);
+    // Actions: 0 = Fold, 1 = Call, 2 = Raise
+    event CpuAction(uint8 indexed cpuId, uint8 action, uint256 betAmount);
 
     constructor(address _chipToken, address _rustEngine) {
         chipToken = IERC20(_chipToken);
@@ -199,10 +201,34 @@ contract PokerCasino {
         // We cross the VM boundary to ask ai.rs what the CPUs want to do!
         (uint8 cpu1Action, uint8 cpu2Action) = _callRustAI(game);
 
-        // If Rust returns 1 (Call) or 2 (Raise), we add their chips to the pot.
-        // If Rust returns 0 (Fold), they add nothing. 
-        if (cpu1Action > 0) game.potSize += game.currentBetToCall;
-        if (cpu2Action > 0) game.potSize += game.currentBetToCall;
+        // --- NEW EVENT EMISSION CODE STARTS HERE ---
+        
+        // Process CPU 1
+        if (cpu1Action == 0) {
+            emit CpuAction(1, 0, 0); // CPU 1 Folded
+        } else {
+            emit CpuAction(1, cpu1Action, game.currentBetToCall); // CPU 1 Called/Raised
+            game.potSize += game.currentBetToCall;
+        }
+
+        // Process CPU 2
+        if (cpu2Action == 0) {
+            emit CpuAction(2, 0, 0); // CPU 2 Folded
+        } else {
+            emit CpuAction(2, cpu2Action, game.currentBetToCall); // CPU 2 Called/Raised
+            game.potSize += game.currentBetToCall;
+        }
+
+        // EARLY WIN: If BOTH CPUs folded, you win instantly! Game Over.
+        if (cpu1Action == 0 && cpu2Action == 0) {
+            game.isActive = false;
+            uint256 payout = game.potSize;
+            tableBalances[player] += payout; // Give the player the pot
+            emit ShowdownResolved(player, 0, payout); // 0 = Player won
+            return; // Exit the function so we don't deal anymore cards
+        }
+        
+        // --- NEW EVENT EMISSION CODE ENDS HERE ---
 
         // 4. Deal the Next Cards (Using the length hash fix)
         uint256 randomHash = uint256(keccak256(abi.encodePacked(block.timestamp, game.potSize, game.community.length)));

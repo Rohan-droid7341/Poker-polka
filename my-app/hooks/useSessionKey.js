@@ -8,18 +8,22 @@ import { CASINO_ADDRESS, CASINO_ABI, CHIP_TOKEN_ADDRESS, CHIP_ABI } from '../uti
 export function useSessionKey() {
   const { address, isConnected } = useWeb3ModalAccount();
   const { walletProvider } = useWeb3ModalProvider();
+  
   const [setupStep, setSetupStep] = useState("");
   const [sessionWallet, setSessionWallet] = useState(null);
   const [isAuthorizing, setIsAuthorizing] = useState(false);
 
   // 1. On load, check if we already have a hidden wallet saved
   useEffect(() => {
-    const savedKey = localStorage.getItem('polkapoker_session_key');
-    if (savedKey) {
-      // Connect it to the Polkadot Testnet RPC
-      const rpcProvider = new ethers.JsonRpcProvider('https://eth-rpc-testnet.polkadot.io');
-      const wallet = new ethers.Wallet(savedKey, rpcProvider);
-      setSessionWallet(wallet);
+    // Next.js Safety Check
+    if (typeof window !== 'undefined') {
+      const savedKey = localStorage.getItem('polkapoker_session_key');
+      if (savedKey) {
+        // Connect it to the Polkadot Testnet RPC
+        const rpcProvider = new ethers.JsonRpcProvider('https://eth-rpc-testnet.polkadot.io');
+        const wallet = new ethers.Wallet(savedKey, rpcProvider);
+        setSessionWallet(wallet);
+      }
     }
   }, []);
 
@@ -54,13 +58,15 @@ export function useSessionKey() {
       await tx.wait();
 
       setSetupStep("Step 4/4: Funding Gasless Gameplay...");
-      tx = await signer.sendTransaction({ to: tempWallet.address, value: ethers.parseEther("1.0") });
+      // FIXED: Lowered to 0.1 to prevent "insufficient funds" crashes
+      tx = await signer.sendTransaction({ to: tempWallet.address, value: ethers.parseEther("0.1") });
       await tx.wait();
 
       // Hook up the new session wallet to the network
       const rpcProvider = new ethers.JsonRpcProvider('https://eth-rpc-testnet.polkadot.io');
       setSessionWallet(new ethers.Wallet(tempWallet.privateKey, rpcProvider));
       
+      setSetupStep("Ready to Play!");
       console.log("✅ Session Key Fully Authorized!");
 
     } catch (error) {
@@ -72,9 +78,12 @@ export function useSessionKey() {
   };
 
   const clearSession = () => {
-    localStorage.removeItem('polkapoker_session_key');
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem('polkapoker_session_key');
+    }
     setSessionWallet(null);
   };
 
-  return { sessionWallet, authorizeSession, isAuthorizing, clearSession };
+  // FIXED: Added setupStep to the return object so the UI can use it!
+  return { sessionWallet, authorizeSession, isAuthorizing, clearSession, setupStep };
 }

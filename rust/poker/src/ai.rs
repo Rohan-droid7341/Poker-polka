@@ -1,3 +1,4 @@
+#![no_std]
 
 // Import our math engine to score the hands
 use crate::eval::{get_hand_score, TIER_PAIR, TIER_TWO_PAIR, TIER_TRIPS};
